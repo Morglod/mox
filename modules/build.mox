@@ -2,6 +2,8 @@
 
 import "internal.mox";
 import "std/file.mox";
+import "std/alloc.mox";
+import "std/context.mox";
 import "std/assert.mox";
 import "std/format.mox";
 import "std/os.mox";
@@ -12,18 +14,19 @@ import "std/parse_int.mox";
 const MOX_BUILD_INSTALL_DEPS_STRING := #run os_get_env("MOX_INSTALL_DEPS");
 const MOX_BUILD_INSTALL_DEPS := MOX_BUILD_INSTALL_DEPS_STRING.len != 0 && MOX_BUILD_INSTALL_DEPS_STRING != "false";
 
-fn build_resolve_path(path: []u8, loc: MoxSourceLocation = #caller_location): []u8 {
+fn build_resolve_path(path: []u8, alloc: *Alloc = get_context_temp_arena_as_alloc(), loc: MoxSourceLocation = #caller_location): []u8 {
     if (fs_path_is_abs(path)) {
         return path;
     }
     caller_file_path := get_source_location_file_path(loc);
     caller_dir_path := fs_path_parent(caller_file_path);
-    return fs_path_join(caller_dir_path, path);
+    return fs_path_join(caller_dir_path, path, alloc);
 }
 
 fn build_copy_to_output(src_path: []u8, loc: MoxSourceLocation = #caller_location): void {
     const output_dir := __compiler_output_dir();
-    dst_path := fs_path_join(output_dir, fs_path_basename(src_path));
+    alloc := #temp_arena_as_alloc();
+    dst_path := fs_path_join(output_dir, fs_path_basename(src_path), alloc);
     // already in the output dir: a copy onto itself fails (or truncates the file)
     src_abs := fs_path_abs(src_path);
     dst_abs := fs_path_abs(dst_path);

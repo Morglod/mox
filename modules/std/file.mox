@@ -5,6 +5,7 @@ import "./panic.mox";
 import "./slice.mox";
 import "./format.mox";
 import "./context.mox";
+import "./string.mox";
 
 const PATH_SEPARATOR : u8 = char("/");
 
@@ -78,6 +79,55 @@ fn fs_path_abs(path: []u8, alloc: *Alloc = get_context_temp_arena_as_alloc()): [
     if (n == 0) { return empty_slice(u8); }
     out := mem_alloc_slice(alloc, u8, n);
     mem_copy(out, slice(buf, 0, n));
+    return out;
+}
+
+// ("/a/b/c.txt", "/a/x") -> "../b/c.txt";
+// the same place -> ".";
+fn fs_path_relative(path: []u8, base: []u8, alloc: *Alloc = get_context_temp_arena_as_alloc()): []u8 {
+    target := fs_path_abs(path);
+    from := fs_path_abs(base);
+    if ((target.len == 0) || (from.len == 0)) { return empty_slice(u8); }
+
+    ignore_case := MOX_OS == .Windows;
+    shared : i64 = 0;
+    while ((shared < target.len) && (shared < from.len)) {
+        a := target[shared];
+        b := from[shared];
+        if ((a != b) && !(ignore_case && (to_lower_char(a) == to_lower_char(b)))) { break; }
+        shared += 1;
+    }
+
+    // "/a/bc" and "/a/b" share the bytes "/a/b", but only the dirs "/a/"
+    target_cut := (shared == target.len) || (target[shared] == PATH_SEPARATOR);
+    from_cut := (shared == from.len) || (from[shared] == PATH_SEPARATOR);
+    if (!(target_cut && from_cut)) { shared = index_of_last(target, PATH_SEPARATOR, shared) + 1; }
+
+    if (shared == 0) {
+        out := mem_alloc_slice(alloc, u8, target.len);
+        mem_copy(out, target);
+        return out;
+    }
+
+    rest := slice(target, shared);
+    if ((rest.len > 0) && (rest[0] == PATH_SEPARATOR)) { rest = slice(rest, 1); }
+    left := slice(from, shared);
+    if ((left.len > 0) && (left[0] == PATH_SEPARATOR)) { left = slice(left, 1); }
+    ups := count_of(left, PATH_SEPARATOR) + ((left.len > 0) && (left[left.len - 1] != PATH_SEPARATOR)).cast(i64);
+
+    if ((ups == 0) && (rest.len == 0)) {
+        out := mem_alloc_slice(alloc, u8, 1);
+        out[0] = char(".");
+        return out;
+    }
+
+    // "../" for each dir left in base; the last one has no separator when nothing follows it
+    ups_len := ups * 3 - (rest.len == 0).cast(i64);
+    out := mem_alloc_slice(alloc, u8, ups_len + rest.len);
+    for (i : it_range(ups_len)) {
+        if (i % 3 == 2) { out[i] = PATH_SEPARATOR; } else { out[i] = char("."); }
+    }
+    mem_copy(slice(out, ups_len, rest.len), rest);
     return out;
 }
 
